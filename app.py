@@ -35,6 +35,29 @@ st.set_page_config(
 st.title("📄 Scan2Excel")
 st.caption("Chuyển ảnh scan bảng (tiếng Việt) thành file Excel — kèm lọc, sắp xếp, đếm.")
 
+with st.expander("ℹ️ Hướng dẫn sử dụng & giới hạn (bấm để xem)", expanded=False):
+    st.markdown(
+        """
+**App này dùng để làm gì?**
+Biến ảnh chụp/scan các bảng (sheet Excel đã in) thành file Excel `.xlsx`, đọc tốt **tiếng Việt có dấu** nhờ AI của Google (Gemini). Sau khi trích xuất, bạn có thể **lọc theo từ khoá, sắp xếp, đếm số lần xuất hiện** ngay trên app.
+
+**Cách dùng (4 bước):**
+1. **Tải ảnh lên** — kéo-thả hoặc chọn một hoặc nhiều ảnh `PNG/JPG` ở ô bên dưới.
+2. Bấm **🚀 Trích xuất** và chờ AI đọc bảng (vài giây mỗi ảnh).
+3. Xem kết quả ở phần *Kết quả*: dùng tab **Dữ liệu** để lọc/sắp xếp, tab **Đếm occurrence** để thống kê.
+4. Bấm **⬇️ Tải Excel** để lưu file về máy.
+
+> Nhiều ảnh sẽ được **gộp chung vào một bảng**. Tích *"Thêm cột Nguồn"* ở thanh bên nếu muốn biết mỗi hàng đến từ ảnh nào.
+
+**Giới hạn cần biết:**
+- 🎯 **Độ chính xác phụ thuộc chất lượng ảnh.** Ảnh **rõ nét, thẳng, đủ sáng** cho kết quả tốt nhất. Ảnh mờ, nghiêng, bị loá hoặc chữ viết tay có thể bị đọc sai.
+- ✅ **Luôn kiểm tra lại** số liệu quan trọng trước khi dùng — AI có thể nhầm, nhất là với chữ số, ô gộp, hoặc bảng phức tạp nhiều tầng tiêu đề.
+- 📐 Bảng có **cấu trúc rõ ràng (hàng/cột)** sẽ chính xác hơn bảng bố cục lộn xộn.
+- 🔒 **Quyền riêng tư:** app không lưu ảnh hay dữ liệu vào ổ đĩa; mọi thứ mất khi tải lại trang. Tuy nhiên ảnh có được **gửi tới máy chủ Gemini (Google)** để nhận dạng, nên đừng tải lên tài liệu tối mật.
+- 🌐 Cần có **mạng internet** để hoạt động (vì gọi AI trên cloud).
+        """
+    )
+
 # ----- Sidebar: cấu hình -----
 api_key = get_secret("GEMINI_API_KEY")
 default_model = get_secret("GEMINI_MODEL", "gemini-2.5-flash")
@@ -53,6 +76,16 @@ with st.sidebar:
         index=model_options.index(default_model) if default_model in model_options else 0,
     )
     add_source = st.checkbox("Thêm cột 'Nguồn' (tên file ảnh)", value=False)
+
+    st.divider()
+    if st.button("🗑️ Xóa dữ liệu khỏi phiên"):
+        st.session_state.df = None
+        st.rerun()
+    st.caption(
+        "🔒 Ảnh chỉ được xử lý trong bộ nhớ tạm và gửi tới Gemini để nhận dạng. "
+        "App **không** lưu ảnh hay kết quả vào ổ đĩa — dữ liệu sẽ mất khi bạn tải lại trang "
+        "hoặc bấm nút xóa ở trên."
+    )
 
 # ----- Upload -----
 uploaded = st.file_uploader(
@@ -94,7 +127,9 @@ if st.button("🚀 Trích xuất", type="primary", disabled=not uploaded):
 
 # ----- Kết quả + xử lý -----
 df = st.session_state.df
-if df is not None and not df.empty:
+if df is None:
+    st.info("👆 Tải ảnh lên rồi bấm **Trích xuất** để bắt đầu. Xem mục *Hướng dẫn* phía trên nếu cần.")
+elif not df.empty:
     st.subheader("Kết quả")
     tab1, tab2 = st.tabs(["📋 Dữ liệu · Lọc · Sắp xếp", "🔢 Đếm occurrence"])
 
