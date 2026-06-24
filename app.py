@@ -42,10 +42,12 @@ with st.expander("ℹ️ Hướng dẫn sử dụng & giới hạn (bấm để 
 Biến ảnh chụp/scan các bảng (sheet Excel đã in) thành file Excel `.xlsx`, đọc tốt **tiếng Việt có dấu** nhờ AI của Google (Gemini). Sau khi trích xuất, bạn có thể **lọc theo từ khoá, sắp xếp, đếm số lần xuất hiện** ngay trên app.
 
 **Cách dùng (4 bước):**
-1. **Tải ảnh lên** — kéo-thả hoặc chọn một hoặc nhiều ảnh `PNG/JPG` ở ô bên dưới.
+1. **Chọn ảnh** — tab *Tải ảnh có sẵn* để chọn ảnh từ máy/thư viện, hoặc tab *Chụp trực tiếp* để chụp ngay bằng camera.
 2. Bấm **🚀 Trích xuất** và chờ AI đọc bảng (vài giây mỗi ảnh).
 3. Xem kết quả ở phần *Kết quả*: dùng tab **Dữ liệu** để lọc/sắp xếp, tab **Đếm occurrence** để thống kê.
 4. Bấm **⬇️ Tải Excel** để lưu file về máy.
+
+> 📱 **Chụp từ bản giấy?** Hãy mở chính link app này **trên điện thoại** — bạn chụp hoặc chọn ảnh trực tiếp, không cần chuyển ảnh sang máy tính.
 
 > Nhiều ảnh sẽ được **gộp chung vào một bảng**. Tích *"Thêm cột Nguồn"* ở thanh bên nếu muốn biết mỗi hàng đến từ ảnh nào.
 
@@ -80,6 +82,7 @@ with st.sidebar:
     st.divider()
     if st.button("🗑️ Xóa dữ liệu khỏi phiên"):
         st.session_state.df = None
+        st.session_state.captured = []
         st.rerun()
     st.caption(
         "🔒 Ảnh chỉ được xử lý trong bộ nhớ tạm và gửi tới Gemini để nhận dạng. "
@@ -87,35 +90,71 @@ with st.sidebar:
         "hoặc bấm nút xóa ở trên."
     )
 
-# ----- Upload -----
-uploaded = st.file_uploader(
-    "Tải lên ảnh scan (PNG/JPG, có thể chọn nhiều ảnh)",
-    type=["png", "jpg", "jpeg", "webp"],
-    accept_multiple_files=True,
-)
-
+# ----- Khởi tạo state -----
 if "df" not in st.session_state:
     st.session_state.df = None
+if "captured" not in st.session_state:
+    st.session_state.captured = []  # danh sách (tên, bytes) ảnh chụp trực tiếp
 
-if st.button("🚀 Trích xuất", type="primary", disabled=not uploaded):
+# ----- Nguồn ảnh: tải lên HOẶC chụp trực tiếp -----
+st.markdown("#### 1. Chọn ảnh bảng cần đọc")
+tab_upload, tab_camera = st.tabs(["📁 Tải ảnh có sẵn", "📷 Chụp trực tiếp"])
+
+with tab_upload:
+    uploaded = st.file_uploader(
+        "Chọn một hoặc nhiều ảnh (PNG/JPG). Trên điện thoại có thể chọn từ thư viện ảnh.",
+        type=["png", "jpg", "jpeg", "webp"],
+        accept_multiple_files=True,
+    )
+
+with tab_camera:
+    st.info(
+        "📱 **Mẹo:** mở chính link app này **trên điện thoại** để chụp thẳng bản giấy — "
+        "không cần chuyển ảnh sang máy tính."
+    )
+    st.caption(
+        "Để ảnh đẹp: đặt tờ giấy phẳng, đủ sáng, không bị bóng/loá, "
+        "chụp thẳng góc (không nghiêng) và lấp đầy khung hình."
+    )
+    shot = st.camera_input("Chụp ảnh bảng")
+    if shot is not None and st.button("➕ Thêm ảnh vừa chụp"):
+        idx = len(st.session_state.captured) + 1
+        st.session_state.captured.append((f"camera_{idx}.jpg", shot.getvalue()))
+        st.success(f"Đã thêm. Tổng cộng {len(st.session_state.captured)} ảnh đã chụp.")
+    if st.session_state.captured:
+        st.write(f"📸 Đang có **{len(st.session_state.captured)}** ảnh chụp chờ xử lý.")
+        if st.button("Xoá các ảnh đã chụp"):
+            st.session_state.captured = []
+            st.rerun()
+
+# Gom tất cả ảnh từ 2 nguồn lại: list (tên, bytes, mime)
+images: list[tuple[str, bytes, str]] = []
+if uploaded:
+    for f in uploaded:
+        images.append((f.name, f.getvalue(), f.type or "image/png"))
+for name, data in st.session_state.captured:
+    images.append((name, data, "image/jpeg"))
+
+# ----- Trích xuất -----
+st.markdown("#### 2. Trích xuất sang Excel")
+if images:
+    st.caption(f"Sẵn sàng xử lý **{len(images)}** ảnh.")
+if st.button("🚀 Trích xuất", type="primary", disabled=not images):
     if not api_key:
         st.error("Vui lòng nhập Gemini API Key ở thanh bên trái.")
     else:
         dfs, sources = [], []
         progress = st.progress(0, text="Đang xử lý...")
-        for i, file in enumerate(uploaded):
+        for i, (name, data, mime) in enumerate(images):
             try:
                 df = extract_table(
-                    file.getvalue(),
-                    mime_type=file.type or "image/png",
-                    api_key=api_key,
-                    model=model,
+                    data, mime_type=mime, api_key=api_key, model=model
                 )
                 dfs.append(df)
-                sources.append(file.name)
+                sources.append(name)
             except Exception as e:  # noqa: BLE001
-                st.error(f"Lỗi với ảnh '{file.name}': {e}")
-            progress.progress((i + 1) / len(uploaded), text=f"Đã xử lý {i + 1}/{len(uploaded)}")
+                st.error(f"Lỗi với ảnh '{name}': {e}")
+            progress.progress((i + 1) / len(images), text=f"Đã xử lý {i + 1}/{len(images)}")
         progress.empty()
         if dfs:
             st.session_state.df = merge_dataframes(
